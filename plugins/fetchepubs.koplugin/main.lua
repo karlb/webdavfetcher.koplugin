@@ -1,3 +1,4 @@
+local Dispatcher = require("dispatcher")
 local DataStorage = require("datastorage")
 local InfoMessage = require("ui/widget/infomessage")
 local LuaSettings = require("luasettings")
@@ -22,12 +23,29 @@ local FetchEpubs = WidgetContainer:extend{
     is_doc_only = false,
 }
 
+function FetchEpubs:onDispatcherRegisterActions()
+    Dispatcher:registerAction("fetchepubs_sync", {
+        category = "none",
+        event = "FetchEpubs",
+        title = _("Fetch EPUBs"),
+        general = true,
+    })
+end
+
 function FetchEpubs:init()
     self.settings = LuaSettings:open(
         ("%s/%s"):format(DataStorage:getSettingsDir(), "fetchepubs_settings.lua")
     )
     if not self.ui or not self.ui.menu then return end
+    self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
+end
+
+function FetchEpubs:onFetchEpubs()
+    NetworkMgr:runWhenOnline(function()
+        self:fetchBooks()
+    end)
+    return true
 end
 
 function FetchEpubs:addToMainMenu(menu_items)
@@ -35,9 +53,7 @@ function FetchEpubs:addToMainMenu(menu_items)
         text = _("Fetch EPUBs"),
         keep_menu_open = true,
         callback = function()
-            NetworkMgr:runWhenOnline(function()
-                self:fetchBooks()
-            end)
+            self:onFetchEpubs()
         end,
         hold_callback = function()
             self:showSettings()
