@@ -38,6 +38,8 @@ Restart KOReader.
 3. Go to **Fetch EPUBs** > **Fetch new books**
 4. The plugin connects to the server, downloads all EPUBs, and deletes the remote copies
 
+Subdirectories are fetched recursively and the directory structure is replicated on the reader.
+
 Progress is shown during download and can be interrupted by tapping the screen.
 
 ## Settings
