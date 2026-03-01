@@ -265,6 +265,7 @@ function FetchEpubs:fetchBooks()
         if fetched > 0 and FileManager.instance then
             FileManager.instance:onRefresh()
         end
+        NetworkMgr:afterWifiAction()
         UIManager:show(InfoMessage:new{
             text = T(_("Fetch complete.\n\nDownloaded: %1\nDeleted from server: %2\nFailed: %3"),
                      fetched, deleted, failed),
