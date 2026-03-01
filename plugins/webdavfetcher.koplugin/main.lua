@@ -51,6 +51,7 @@ end
 function WebDavFetcher:addToMainMenu(menu_items)
     menu_items.webdavfetcher = {
         text = _("WebDAV fetcher"),
+        sorting_hint = "tools",
         keep_menu_open = true,
         callback = function()
             self:onWebDavFetch()
