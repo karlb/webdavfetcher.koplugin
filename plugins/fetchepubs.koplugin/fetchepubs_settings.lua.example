@@ -1,0 +1,10 @@
+-- Copy this file to your KOReader settings directory as "fetchepubs_settings.lua"
+-- (typically /mnt/onboard/.adds/koreader/settings/ on Kobo devices)
+-- then edit the values below.
+return {
+    ["address"] = "https://uXXXXXX.your-storagebox.de",
+    ["username"] = "uXXXXXX",
+    ["password"] = "your-password-here",
+    ["remote_path"] = "/books/inbox",
+    ["local_dir"] = "", -- relative to home dir, e.g. "Books"
+}

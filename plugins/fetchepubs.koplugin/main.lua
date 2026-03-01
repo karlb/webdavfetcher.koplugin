@@ -1,0 +1,312 @@
+local DataStorage = require("datastorage")
+local InfoMessage = require("ui/widget/infomessage")
+local LuaSettings = require("luasettings")
+local MultiInputDialog = require("ui/widget/multiinputdialog")
+local NetworkMgr = require("ui/network/manager")
+local UIManager = require("ui/uimanager")
+local Device = require("device")
+local FileManager = require("apps/filemanager/filemanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local ffiUtil = require("ffi/util")
+local http = require("socket.http")
+local ltn12 = require("ltn12")
+local logger = require("logger")
+local socket = require("socket")
+local socketutil = require("socketutil")
+local util = require("util")
+local _ = require("gettext")
+local T = ffiUtil.template
+
+local FetchEpubs = WidgetContainer:extend{
+    name = "fetchepubs",
+    is_doc_only = false,
+}
+
+function FetchEpubs:init()
+    self.settings = LuaSettings:open(
+        ("%s/%s"):format(DataStorage:getSettingsDir(), "fetchepubs_settings.lua")
+    )
+    if not self.ui or not self.ui.menu then return end
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function FetchEpubs:addToMainMenu(menu_items)
+    menu_items.fetchepubs = {
+        text = _("Fetch EPUBs"),
+        sub_item_table = {
+            {
+                text = _("Fetch new books"),
+                keep_menu_open = true,
+                callback = function()
+                    NetworkMgr:runWhenOnline(function()
+                        self:fetchBooks()
+                    end)
+                end,
+            },
+            {
+                text = _("Settings"),
+                keep_menu_open = true,
+                callback = function()
+                    self:showSettings()
+                end,
+            },
+        },
+    }
+end
+
+-- WebDAV: PROPFIND to list files in a remote folder.
+-- Returns a list of {name=, href=} for non-collection .epub entries, or nil on error.
+function FetchEpubs:listRemoteEpubs(address, user, pass, folder_path)
+    local path = folder_path or ""
+    -- Trim leading/trailing slashes
+    path = path:match("^/*(.-)/*$") or ""
+    address = address:match("^(.-)/*$") or address
+
+    local webdav_url = address .. "/" .. util.urlEncode(path, "/")
+    if webdav_url:sub(-1) ~= "/" then
+        webdav_url = webdav_url .. "/"
+    end
+
+    local sink = {}
+    local data = [[<?xml version="1.0"?><a:propfind xmlns:a="DAV:"><a:prop><a:resourcetype/></a:prop></a:propfind>]]
+    socketutil:set_timeout()
+    local code, headers, status = socket.skip(1, http.request{
+        url      = webdav_url,
+        method   = "PROPFIND",
+        headers  = {
+            ["Content-Type"]   = "application/xml",
+            ["Depth"]          = "1",
+            ["Content-Length"] = #data,
+        },
+        user     = user,
+        password = pass,
+        source   = ltn12.source.string(data),
+        sink     = ltn12.sink.table(sink),
+    })
+    socketutil:reset_timeout()
+
+    if headers == nil then
+        logger.warn("FetchEpubs: PROPFIND no response:", status or code)
+        return nil, T(_("Network error: %1"), status or code or "unknown")
+    elseif not code or code < 200 or code > 299 then
+        logger.warn("FetchEpubs: PROPFIND failed:", status or code)
+        return nil, T(_("Server error: %1"), status or code)
+    end
+
+    local res_data = table.concat(sink)
+    local epubs = {}
+
+    for item in res_data:gmatch("<[^:]*:response[^>]*>(.-)</[^:]*:response>") do
+        local item_fullpath = item:match("<[^:]*:href[^>]*>(.*)</[^:]*:href>")
+        if item_fullpath then
+            local item_name = ffiUtil.basename(util.htmlEntitiesToUtf8(util.urlDecode(item_fullpath)))
+            local is_not_collection = item:find("<[^:]*:resourcetype%s*/>") or
+                                      item:find("<[^:]*:resourcetype></[^:]*:resourcetype>")
+            if is_not_collection and item_name:lower():match("%.epub$") then
+                table.insert(epubs, {
+                    name = item_name,
+                    href = item_fullpath,
+                })
+            end
+        end
+    end
+
+    return epubs
+end
+
+-- WebDAV: Download a single file. Returns HTTP status code.
+function FetchEpubs:downloadFile(url, user, pass, local_path)
+    socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+    local code, headers, status = socket.skip(1, http.request{
+        url      = url,
+        method   = "GET",
+        sink     = ltn12.sink.file(io.open(local_path, "w")),
+        user     = user,
+        password = pass,
+    })
+    socketutil:reset_timeout()
+    if code ~= 200 then
+        logger.warn("FetchEpubs: download failed:", status or code)
+    end
+    return code
+end
+
+-- WebDAV: Delete a remote file. Returns HTTP status code.
+function FetchEpubs:deleteRemoteFile(url, user, pass)
+    socketutil:set_timeout()
+    local code, headers, status = socket.skip(1, http.request{
+        url      = url,
+        method   = "DELETE",
+        user     = user,
+        password = pass,
+    })
+    socketutil:reset_timeout()
+    if code ~= 200 and code ~= 204 then
+        logger.warn("FetchEpubs: delete failed:", status or code)
+    end
+    return code
+end
+
+-- Build a full URL for a file given its href from PROPFIND.
+function FetchEpubs:buildFileUrl(address, href)
+    -- href from PROPFIND is an absolute path (e.g. /remote.php/dav/files/user/book.epub)
+    -- We need to combine the server origin with it.
+    local scheme, host = address:match("^(https?://)([^/]+)")
+    if scheme and host then
+        return scheme .. host .. href
+    end
+    -- Fallback: just join address and href
+    return address:match("^(.-)/*$") .. "/" .. href:match("^/*(.*)")
+end
+
+function FetchEpubs:fetchBooks()
+    local address = self.settings:readSetting("address")
+    local user = self.settings:readSetting("username")
+    local pass = self.settings:readSetting("password")
+    local remote_path = self.settings:readSetting("remote_path")
+    local local_dir = self.settings:readSetting("local_dir")
+
+    if not address or address == "" then
+        UIManager:show(InfoMessage:new{
+            text = _("Please configure the WebDAV server in Fetch EPUBs settings first."),
+        })
+        return
+    end
+
+    if not local_dir or local_dir == "" then
+        local_dir = Device.home_dir
+    else
+        local_dir = Device.home_dir .. "/" .. local_dir
+    end
+
+    local Trapper = require("ui/trapper")
+    Trapper:wrap(function()
+        Trapper:setPausedText(_("Fetch interrupted"), _("Abort"), _("Continue"))
+
+        local go_on = Trapper:info(_("Listing remote EPUBs..."))
+        if not go_on then return end
+
+        local epubs, err = self:listRemoteEpubs(address, user, pass, remote_path)
+        if not epubs then
+            Trapper:reset()
+            UIManager:show(InfoMessage:new{
+                text = T(_("Failed to list remote folder.\n%1"), err or ""),
+            })
+            return
+        end
+
+        if #epubs == 0 then
+            Trapper:reset()
+            UIManager:show(InfoMessage:new{
+                text = _("No EPUB files found on the server."),
+            })
+            return
+        end
+
+        local fetched = 0
+        local failed = 0
+        local deleted = 0
+
+        for i, epub in ipairs(epubs) do
+            go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #epubs, epub.name))
+            if not go_on then break end
+
+            local local_path = local_dir .. "/" .. epub.name
+            local file_url = self:buildFileUrl(address, epub.href)
+
+            local code = self:downloadFile(file_url, user, pass, local_path)
+            if code == 200 then
+                fetched = fetched + 1
+                -- Delete the remote file
+                local del_code = self:deleteRemoteFile(file_url, user, pass)
+                if del_code == 200 or del_code == 204 then
+                    deleted = deleted + 1
+                else
+                    logger.warn("FetchEpubs: failed to delete remote file:", epub.name, del_code)
+                end
+            else
+                failed = failed + 1
+                -- Clean up partial download
+                os.remove(local_path)
+            end
+        end
+
+        Trapper:reset()
+        if fetched > 0 and FileManager.instance then
+            FileManager.instance:onRefresh()
+        end
+        UIManager:show(InfoMessage:new{
+            text = T(_("Fetch complete.\n\nDownloaded: %1\nDeleted from server: %2\nFailed: %3"),
+                     fetched, deleted, failed),
+        })
+    end)
+end
+
+function FetchEpubs:showSettings()
+    local address = self.settings:readSetting("address") or ""
+    local user = self.settings:readSetting("username") or ""
+    local pass = self.settings:readSetting("password") or ""
+    local remote_path = self.settings:readSetting("remote_path") or ""
+    local local_dir = self.settings:readSetting("local_dir") or ""
+
+    self.settings_dialog = MultiInputDialog:new{
+        title = _("Fetch EPUBs settings"),
+        fields = {
+            {
+                text = address,
+                hint = _("WebDAV address (e.g. https://uXXXXXX.your-storagebox.de)"),
+            },
+            {
+                text = user,
+                hint = _("Username"),
+            },
+            {
+                text = pass,
+                text_type = "password",
+                hint = _("Password"),
+            },
+            {
+                text = remote_path,
+                hint = _("Remote folder (e.g. /books/inbox)"),
+            },
+            {
+                text = local_dir,
+                hint = _("Local folder, relative to home (e.g. Books)"),
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        self.settings_dialog:onClose()
+                        UIManager:close(self.settings_dialog)
+                    end,
+                },
+                {
+                    text = _("Save"),
+                    callback = function()
+                        local fields = self.settings_dialog:getFields()
+                        self.settings:saveSetting("address", fields[1])
+                        self.settings:saveSetting("username", fields[2])
+                        self.settings:saveSetting("password", fields[3])
+                        self.settings:saveSetting("remote_path", fields[4])
+                        self.settings:saveSetting("local_dir", fields[5])
+                        self.settings:flush()
+                        self.settings_dialog:onClose()
+                        UIManager:close(self.settings_dialog)
+                        UIManager:show(InfoMessage:new{
+                            text = _("Settings saved."),
+                            timeout = 2,
+                        })
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(self.settings_dialog)
+    self.settings_dialog:onShowKeyboard()
+end
+
+return FetchEpubs
