@@ -54,11 +54,10 @@ function FetchEpubs:addToMainMenu(menu_items)
     }
 end
 
--- WebDAV: PROPFIND to list files in a remote folder.
--- Returns a list of {name=, href=} for non-collection .epub entries, or nil on error.
-function FetchEpubs:listRemoteEpubs(address, user, pass, folder_path)
+-- WebDAV: PROPFIND a single folder (Depth: 1).
+-- Returns a list of epubs ({name=, href=, rel_path=}) and a list of subfolder paths, or nil on error.
+function FetchEpubs:propfindFolder(address, user, pass, folder_path, rel_prefix)
     local path = folder_path or ""
-    -- Trim leading/trailing slashes
     path = path:match("^/*(.-)/*$") or ""
     address = address:match("^(.-)/*$") or address
 
@@ -87,27 +86,62 @@ function FetchEpubs:listRemoteEpubs(address, user, pass, folder_path)
 
     if headers == nil then
         logger.warn("FetchEpubs: PROPFIND no response:", status or code)
-        return nil, T(_("Network error: %1"), status or code or "unknown")
+        return nil, nil, T(_("Network error: %1"), status or code or "unknown")
     elseif not code or code < 200 or code > 299 then
         logger.warn("FetchEpubs: PROPFIND failed:", status or code)
-        return nil, T(_("Server error: %1"), status or code)
+        return nil, nil, T(_("Server error: %1"), status or code)
     end
 
     local res_data = table.concat(sink)
     local epubs = {}
+    local subdirs = {}
 
     for item in res_data:gmatch("<[^:]*:response[^>]*>(.-)</[^:]*:response>") do
         local item_fullpath = item:match("<[^:]*:href[^>]*>(.*)</[^:]*:href>")
         if item_fullpath then
             local item_name = ffiUtil.basename(util.htmlEntitiesToUtf8(util.urlDecode(item_fullpath)))
+            local is_current_dir = item_fullpath:match("^/*(.-)/*$") == path
+            local is_collection = item:find("<[^:]*:collection[^<]*/>")
             local is_not_collection = item:find("<[^:]*:resourcetype%s*/>") or
                                       item:find("<[^:]*:resourcetype></[^:]*:resourcetype>")
-            if is_not_collection and item_name:lower():match("%.epub$") then
+
+            if is_collection and not is_current_dir then
+                table.insert(subdirs, {
+                    path = path .. "/" .. item_name,
+                    rel_prefix = rel_prefix .. item_name .. "/",
+                })
+            elseif is_not_collection and item_name:lower():match("%.epub$") then
                 table.insert(epubs, {
                     name = item_name,
                     href = item_fullpath,
+                    rel_path = rel_prefix .. item_name,
                 })
             end
+        end
+    end
+
+    return epubs, subdirs
+end
+
+-- Recursively list all EPUBs under a remote folder.
+-- Returns a flat list of {name=, href=, rel_path=}, or nil on error.
+function FetchEpubs:listRemoteEpubs(address, user, pass, folder_path)
+    local epubs, subdirs, err = self:propfindFolder(address, user, pass, folder_path, "")
+    if not epubs then
+        return nil, err
+    end
+
+    for _, subdir in ipairs(subdirs) do
+        local sub_epubs, sub_subdirs, sub_err = self:propfindFolder(address, user, pass, subdir.path, subdir.rel_prefix)
+        if sub_epubs then
+            for _, epub in ipairs(sub_epubs) do
+                table.insert(epubs, epub)
+            end
+            for _, s in ipairs(sub_subdirs) do
+                table.insert(subdirs, s)
+            end
+        else
+            logger.warn("FetchEpubs: failed to list subfolder:", subdir.path, sub_err)
         end
     end
 
@@ -208,10 +242,15 @@ function FetchEpubs:fetchBooks()
         local deleted = 0
 
         for i, epub in ipairs(epubs) do
-            go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #epubs, epub.name))
+            go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #epubs, epub.rel_path))
             if not go_on then break end
 
-            local local_path = local_dir .. "/" .. epub.name
+            local local_path = local_dir .. "/" .. epub.rel_path
+            -- Ensure parent directory exists
+            local parent = local_path:match("(.+)/")
+            if parent then
+                util.makePath(parent)
+            end
             local file_url = self:buildFileUrl(address, epub.href)
 
             local code = self:downloadFile(file_url, user, pass, local_path)
