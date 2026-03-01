@@ -18,42 +18,42 @@ local util = require("util")
 local _ = require("gettext")
 local T = ffiUtil.template
 
-local FetchEpubs = WidgetContainer:extend{
-    name = "fetchepubs",
+local WebDavFetcher = WidgetContainer:extend{
+    name = "webdavfetcher",
     is_doc_only = false,
 }
 
-function FetchEpubs:onDispatcherRegisterActions()
-    Dispatcher:registerAction("fetchepubs_sync", {
+function WebDavFetcher:onDispatcherRegisterActions()
+    Dispatcher:registerAction("webdavfetcher_sync", {
         category = "none",
-        event = "FetchEpubs",
-        title = _("Fetch EPUBs"),
+        event = "WebDavFetch",
+        title = _("WebDAV fetcher"),
         general = true,
     })
 end
 
-function FetchEpubs:init()
+function WebDavFetcher:init()
     self.settings = LuaSettings:open(
-        ("%s/%s"):format(DataStorage:getSettingsDir(), "fetchepubs_settings.lua")
+        ("%s/%s"):format(DataStorage:getSettingsDir(), "webdavfetcher_settings.lua")
     )
     if not self.ui or not self.ui.menu then return end
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
 
-function FetchEpubs:onFetchEpubs()
+function WebDavFetcher:onWebDavFetch()
     NetworkMgr:runWhenOnline(function()
-        self:fetchBooks()
+        self:fetchFiles()
     end)
     return true
 end
 
-function FetchEpubs:addToMainMenu(menu_items)
-    menu_items.fetchepubs = {
-        text = _("Fetch EPUBs"),
+function WebDavFetcher:addToMainMenu(menu_items)
+    menu_items.webdavfetcher = {
+        text = _("WebDAV fetcher"),
         keep_menu_open = true,
         callback = function()
-            self:onFetchEpubs()
+            self:onWebDavFetch()
         end,
         hold_callback = function()
             self:showSettings()
@@ -62,8 +62,8 @@ function FetchEpubs:addToMainMenu(menu_items)
 end
 
 -- WebDAV: PROPFIND a single folder (Depth: 1).
--- Returns a list of epubs ({name=, href=, rel_path=}) and a list of subfolder paths, or nil on error.
-function FetchEpubs:propfindFolder(address, user, pass, folder_path, rel_prefix)
+-- Returns a list of files ({name=, href=, rel_path=}) and a list of subfolder paths, or nil on error.
+function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_prefix)
     local path = folder_path or ""
     path = path:match("^/*(.-)/*$") or ""
     address = address:match("^(.-)/*$") or address
@@ -92,15 +92,15 @@ function FetchEpubs:propfindFolder(address, user, pass, folder_path, rel_prefix)
     socketutil:reset_timeout()
 
     if headers == nil then
-        logger.warn("FetchEpubs: PROPFIND no response:", status or code)
+        logger.warn("WebDavFetcher: PROPFIND no response:", status or code)
         return nil, nil, T(_("Network error: %1"), status or code or "unknown")
     elseif not code or code < 200 or code > 299 then
-        logger.warn("FetchEpubs: PROPFIND failed:", status or code)
+        logger.warn("WebDavFetcher: PROPFIND failed:", status or code)
         return nil, nil, T(_("Server error: %1"), status or code)
     end
 
     local res_data = table.concat(sink)
-    local epubs = {}
+    local files = {}
     local subdirs = {}
 
     for item in res_data:gmatch("<[^:]*:response[^>]*>(.-)</[^:]*:response>") do
@@ -117,8 +117,8 @@ function FetchEpubs:propfindFolder(address, user, pass, folder_path, rel_prefix)
                     path = path .. "/" .. item_name,
                     rel_prefix = rel_prefix .. item_name .. "/",
                 })
-            elseif is_not_collection and item_name:lower():match("%.epub$") then
-                table.insert(epubs, {
+            elseif is_not_collection then
+                table.insert(files, {
                     name = item_name,
                     href = item_fullpath,
                     rel_path = rel_prefix .. item_name,
@@ -127,36 +127,36 @@ function FetchEpubs:propfindFolder(address, user, pass, folder_path, rel_prefix)
         end
     end
 
-    return epubs, subdirs
+    return files, subdirs
 end
 
--- Recursively list all EPUBs under a remote folder.
+-- Recursively list all files under a remote folder.
 -- Returns a flat list of {name=, href=, rel_path=}, or nil on error.
-function FetchEpubs:listRemoteEpubs(address, user, pass, folder_path)
-    local epubs, subdirs, err = self:propfindFolder(address, user, pass, folder_path, "")
-    if not epubs then
+function WebDavFetcher:listRemoteFiles(address, user, pass, folder_path)
+    local files, subdirs, err = self:propfindFolder(address, user, pass, folder_path, "")
+    if not files then
         return nil, err
     end
 
     for _, subdir in ipairs(subdirs) do
-        local sub_epubs, sub_subdirs, sub_err = self:propfindFolder(address, user, pass, subdir.path, subdir.rel_prefix)
-        if sub_epubs then
-            for _, epub in ipairs(sub_epubs) do
-                table.insert(epubs, epub)
+        local sub_files, sub_subdirs, sub_err = self:propfindFolder(address, user, pass, subdir.path, subdir.rel_prefix)
+        if sub_files then
+            for _, file in ipairs(sub_files) do
+                table.insert(files, file)
             end
             for _, s in ipairs(sub_subdirs) do
                 table.insert(subdirs, s)
             end
         else
-            logger.warn("FetchEpubs: failed to list subfolder:", subdir.path, sub_err)
+            logger.warn("WebDavFetcher: failed to list subfolder:", subdir.path, sub_err)
         end
     end
 
-    return epubs
+    return files
 end
 
 -- WebDAV: Download a single file. Returns HTTP status code.
-function FetchEpubs:downloadFile(url, user, pass, local_path)
+function WebDavFetcher:downloadFile(url, user, pass, local_path)
     socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
     local code, headers, status = socket.skip(1, http.request{
         url      = url,
@@ -167,13 +167,13 @@ function FetchEpubs:downloadFile(url, user, pass, local_path)
     })
     socketutil:reset_timeout()
     if code ~= 200 then
-        logger.warn("FetchEpubs: download failed:", status or code)
+        logger.warn("WebDavFetcher: download failed:", status or code)
     end
     return code
 end
 
 -- WebDAV: Delete a remote file. Returns HTTP status code.
-function FetchEpubs:deleteRemoteFile(url, user, pass)
+function WebDavFetcher:deleteRemoteFile(url, user, pass)
     socketutil:set_timeout()
     local code, headers, status = socket.skip(1, http.request{
         url      = url,
@@ -183,24 +183,21 @@ function FetchEpubs:deleteRemoteFile(url, user, pass)
     })
     socketutil:reset_timeout()
     if code ~= 200 and code ~= 204 then
-        logger.warn("FetchEpubs: delete failed:", status or code)
+        logger.warn("WebDavFetcher: delete failed:", status or code)
     end
     return code
 end
 
 -- Build a full URL for a file given its href from PROPFIND.
-function FetchEpubs:buildFileUrl(address, href)
-    -- href from PROPFIND is an absolute path (e.g. /remote.php/dav/files/user/book.epub)
-    -- We need to combine the server origin with it.
+function WebDavFetcher:buildFileUrl(address, href)
     local scheme, host = address:match("^(https?://)([^/]+)")
     if scheme and host then
         return scheme .. host .. href
     end
-    -- Fallback: just join address and href
     return address:match("^(.-)/*$") .. "/" .. href:match("^/*(.*)")
 end
 
-function FetchEpubs:fetchBooks()
+function WebDavFetcher:fetchFiles()
     local address = self.settings:readSetting("address")
     local user = self.settings:readSetting("username")
     local pass = self.settings:readSetting("password")
@@ -209,7 +206,7 @@ function FetchEpubs:fetchBooks()
 
     if not address or address == "" then
         UIManager:show(InfoMessage:new{
-            text = _("Please configure the WebDAV server in Fetch EPUBs settings first."),
+            text = _("Please configure the WebDAV server in WebDAV fetcher settings first."),
         })
         return
     end
@@ -224,11 +221,11 @@ function FetchEpubs:fetchBooks()
     Trapper:wrap(function()
         Trapper:setPausedText(_("Fetch interrupted"), _("Abort"), _("Continue"))
 
-        local go_on = Trapper:info(_("Listing remote EPUBs..."))
+        local go_on = Trapper:info(_("Listing remote files..."))
         if not go_on then return end
 
-        local epubs, err = self:listRemoteEpubs(address, user, pass, remote_path)
-        if not epubs then
+        local files, err = self:listRemoteFiles(address, user, pass, remote_path)
+        if not files then
             Trapper:reset()
             UIManager:show(InfoMessage:new{
                 text = T(_("Failed to list remote folder.\n%1"), err or ""),
@@ -236,10 +233,10 @@ function FetchEpubs:fetchBooks()
             return
         end
 
-        if #epubs == 0 then
+        if #files == 0 then
             Trapper:reset()
             UIManager:show(InfoMessage:new{
-                text = _("No EPUB files found on the server."),
+                text = _("No files found on the server."),
             })
             return
         end
@@ -248,31 +245,28 @@ function FetchEpubs:fetchBooks()
         local failed = 0
         local deleted = 0
 
-        for i, epub in ipairs(epubs) do
-            go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #epubs, epub.rel_path))
+        for i, file in ipairs(files) do
+            go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #files, file.rel_path))
             if not go_on then break end
 
-            local local_path = local_dir .. "/" .. epub.rel_path
-            -- Ensure parent directory exists
+            local local_path = local_dir .. "/" .. file.rel_path
             local parent = local_path:match("(.+)/")
             if parent then
                 util.makePath(parent)
             end
-            local file_url = self:buildFileUrl(address, epub.href)
+            local file_url = self:buildFileUrl(address, file.href)
 
             local code = self:downloadFile(file_url, user, pass, local_path)
             if code == 200 then
                 fetched = fetched + 1
-                -- Delete the remote file
                 local del_code = self:deleteRemoteFile(file_url, user, pass)
                 if del_code == 200 or del_code == 204 then
                     deleted = deleted + 1
                 else
-                    logger.warn("FetchEpubs: failed to delete remote file:", epub.name, del_code)
+                    logger.warn("WebDavFetcher: failed to delete remote file:", file.name, del_code)
                 end
             else
                 failed = failed + 1
-                -- Clean up partial download
                 os.remove(local_path)
             end
         end
@@ -289,7 +283,7 @@ function FetchEpubs:fetchBooks()
     end)
 end
 
-function FetchEpubs:showSettings()
+function WebDavFetcher:showSettings()
     local address = self.settings:readSetting("address") or ""
     local user = self.settings:readSetting("username") or ""
     local pass = self.settings:readSetting("password") or ""
@@ -297,7 +291,7 @@ function FetchEpubs:showSettings()
     local local_dir = self.settings:readSetting("local_dir") or ""
 
     self.settings_dialog = MultiInputDialog:new{
-        title = _("Fetch EPUBs settings"),
+        title = _("WebDAV fetcher settings"),
         fields = {
             {
                 text = address,
@@ -356,4 +350,4 @@ function FetchEpubs:showSettings()
     self.settings_dialog:onShowKeyboard()
 end
 
-return FetchEpubs
+return WebDavFetcher
