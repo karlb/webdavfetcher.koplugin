@@ -33,24 +33,15 @@ end
 function FetchEpubs:addToMainMenu(menu_items)
     menu_items.fetchepubs = {
         text = _("Fetch EPUBs"),
-        sub_item_table = {
-            {
-                text = _("Fetch new books"),
-                keep_menu_open = true,
-                callback = function()
-                    NetworkMgr:runWhenOnline(function()
-                        self:fetchBooks()
-                    end)
-                end,
-            },
-            {
-                text = _("Settings"),
-                keep_menu_open = true,
-                callback = function()
-                    self:showSettings()
-                end,
-            },
-        },
+        keep_menu_open = true,
+        callback = function()
+            NetworkMgr:runWhenOnline(function()
+                self:fetchBooks()
+            end)
+        end,
+        hold_callback = function()
+            self:showSettings()
+        end,
     }
 end
 

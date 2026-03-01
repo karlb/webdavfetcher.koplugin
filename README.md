@@ -20,7 +20,7 @@ Restart KOReader.
 **Option A: Via the KOReader UI**
 
 1. Go to the menu and find **Fetch EPUBs** under Tools
-2. Open **Settings** and fill in your WebDAV credentials
+2. Long-press the entry to open settings and fill in your WebDAV credentials
 
 **Option B: Edit config file directly**
 
@@ -35,7 +35,7 @@ Restart KOReader.
 
 1. Place EPUB files in the remote WebDAV folder (e.g. `/books/inbox`)
 2. On your Kobo, open the KOReader menu
-3. Go to **Fetch EPUBs** > **Fetch new books**
+3. Tap **Fetch EPUBs**
 4. The plugin connects to the server, downloads all EPUBs, and deletes the remote copies
 
 Subdirectories are fetched recursively and the directory structure is replicated on the reader.
