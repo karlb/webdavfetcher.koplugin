@@ -113,7 +113,9 @@ function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_pref
             local is_not_collection = item:find("<[^:]*:resourcetype%s*/>") or
                                       item:find("<[^:]*:resourcetype></[^:]*:resourcetype>")
 
-            if is_collection and not is_current_dir then
+            if item_name:sub(1, 1) == "." then
+                -- skip hidden files and directories
+            elseif is_collection and not is_current_dir then
                 table.insert(subdirs, {
                     path = path .. "/" .. item_name,
                     rel_prefix = rel_prefix .. item_name .. "/",
