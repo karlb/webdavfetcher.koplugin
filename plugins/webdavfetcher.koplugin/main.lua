@@ -259,18 +259,28 @@ function WebDavFetcher:fetchFiles()
             end
             local file_url = self:buildFileUrl(address, file.href)
 
-            local code = self:downloadFile(file_url, user, pass, local_path)
+            -- Download to temp file, then rename, so a failed download
+            -- never leaves a truncated file behind
+            local tmp_path = local_path .. ".webdavfetcher.tmp"
+            local code = self:downloadFile(file_url, user, pass, tmp_path)
             if code == 200 then
-                fetched = fetched + 1
-                local del_code = self:deleteRemoteFile(file_url, user, pass)
-                if del_code == 200 or del_code == 204 then
-                    deleted = deleted + 1
+                local ok, err = os.rename(tmp_path, local_path)
+                if ok then
+                    fetched = fetched + 1
+                    local del_code = self:deleteRemoteFile(file_url, user, pass)
+                    if del_code == 200 or del_code == 204 then
+                        deleted = deleted + 1
+                    else
+                        logger.warn("WebDavFetcher: failed to delete remote file:", file.name, del_code)
+                    end
                 else
-                    logger.warn("WebDavFetcher: failed to delete remote file:", file.name, del_code)
+                    logger.warn("WebDavFetcher: failed to rename temp file:", err)
+                    os.remove(tmp_path)
+                    failed = failed + 1
                 end
             else
                 failed = failed + 1
-                os.remove(local_path)
+                os.remove(tmp_path)
             end
         end
 
