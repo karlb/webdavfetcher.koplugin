@@ -1,4 +1,4 @@
--- Copy this file to your KOReader settings directory as "fetchepubs_settings.lua"
+-- Copy this file to your KOReader settings directory as "webdavfetcher_settings.lua"
 -- (typically /mnt/onboard/.adds/koreader/settings/ on Kobo devices)
 -- then edit the values below.
 return {
