@@ -206,6 +206,7 @@ function WebDavFetcher:fetchFiles()
     local pass = self.settings:readSetting("password")
     local remote_path = self.settings:readSetting("remote_path")
     local local_dir = self.settings:readSetting("local_dir")
+    local delete_remote = self.settings:isTrue("delete_remote")
 
     if not address or address == "" then
         UIManager:show(InfoMessage:new{
@@ -267,11 +268,13 @@ function WebDavFetcher:fetchFiles()
                 local ok, err = os.rename(tmp_path, local_path)
                 if ok then
                     fetched = fetched + 1
-                    local del_code = self:deleteRemoteFile(file_url, user, pass)
-                    if del_code == 200 or del_code == 204 then
-                        deleted = deleted + 1
-                    else
-                        logger.warn("WebDavFetcher: failed to delete remote file:", file.name, del_code)
+                    if delete_remote then
+                        local del_code = self:deleteRemoteFile(file_url, user, pass)
+                        if del_code == 200 or del_code == 204 then
+                            deleted = deleted + 1
+                        else
+                            logger.warn("WebDavFetcher: failed to delete remote file:", file.name, del_code)
+                        end
                     end
                 else
                     logger.warn("WebDavFetcher: failed to rename temp file:", err)
@@ -289,10 +292,12 @@ function WebDavFetcher:fetchFiles()
             FileManager.instance:onRefresh()
         end
         NetworkMgr:afterWifiAction()
-        UIManager:show(InfoMessage:new{
-            text = T(_("Fetch complete.\n\nDownloaded: %1\nDeleted from server: %2\nFailed: %3"),
-                     fetched, deleted, failed),
-        })
+        local summary = T(_("Fetch complete.\n\nDownloaded: %1\nFailed: %2"), fetched, failed)
+        if delete_remote then
+            summary = T(_("Fetch complete.\n\nDownloaded: %1\nDeleted from server: %2\nFailed: %3"),
+                        fetched, deleted, failed)
+        end
+        UIManager:show(InfoMessage:new{ text = summary })
     end)
 end
 
@@ -302,6 +307,7 @@ function WebDavFetcher:showSettings()
     local pass = self.settings:readSetting("password") or ""
     local remote_path = self.settings:readSetting("remote_path") or ""
     local local_dir = self.settings:readSetting("local_dir") or ""
+    local delete_remote = self.settings:isTrue("delete_remote") and "yes" or "no"
 
     self.settings_dialog = MultiInputDialog:new{
         title = _("WebDAV fetcher settings"),
@@ -327,6 +333,10 @@ function WebDavFetcher:showSettings()
                 text = local_dir,
                 hint = _("Local folder, relative to home (e.g. Books)"),
             },
+            {
+                text = delete_remote,
+                hint = _("Delete from server after download (yes/no)"),
+            },
         },
         buttons = {
             {
@@ -347,6 +357,7 @@ function WebDavFetcher:showSettings()
                         self.settings:saveSetting("password", fields[3])
                         self.settings:saveSetting("remote_path", fields[4])
                         self.settings:saveSetting("local_dir", fields[5])
+                        self.settings:saveSetting("delete_remote", fields[6]:lower() == "yes")
                         self.settings:flush()
                         self.settings_dialog:onClose()
                         UIManager:close(self.settings_dialog)

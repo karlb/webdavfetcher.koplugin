@@ -7,4 +7,5 @@ return {
     ["password"] = "your-password-here",
     ["remote_path"] = "/books/inbox",
     ["local_dir"] = "", -- relative to home dir, e.g. "Books"
+    ["delete_remote"] = false, -- delete files from server after download
 }
