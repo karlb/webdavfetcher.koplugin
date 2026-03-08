@@ -6,14 +6,7 @@ Files are downloaded to the reader and optionally deleted from the server after 
 
 ## Installation
 
-Copy the `plugins/webdavfetcher.koplugin/` folder to your KOReader installation's `plugins/` directory:
-
-```
-# Kobo example
-cp -r plugins/webdavfetcher.koplugin /media/$USER/KOBOeReader/.adds/koreader/plugins/
-```
-
-Restart KOReader.
+Copy the `webdavfetcher.koplugin` folder to KOReader's `plugins` directory on your device (e.g. `.adds/koreader/plugins/` on Kobo). Restart KOReader.
 
 ## Configuration
 
@@ -26,7 +19,7 @@ Restart KOReader.
 
 1. Copy the example config to your KOReader settings directory:
    ```
-   cp plugins/webdavfetcher.koplugin/webdavfetcher_settings.lua.example \
+   cp webdavfetcher_settings.lua.example \
       /media/$USER/KOBOeReader/.adds/koreader/settings/webdavfetcher_settings.lua
    ```
 2. Edit `webdavfetcher_settings.lua` with your WebDAV credentials
