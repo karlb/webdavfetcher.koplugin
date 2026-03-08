@@ -31,7 +31,7 @@ Copy the `webdavfetcher.koplugin` folder to KOReader's `plugins` directory on yo
 3. Tap **WebDAV fetcher**
 4. The plugin connects to the server and downloads all files
 
-Subdirectories are fetched recursively and the directory structure is replicated on the reader. Hidden files and directories (dotfiles) are skipped.
+Subdirectories are fetched recursively and the directory structure is replicated on the reader. Hidden files and directories (dotfiles) are skipped, except for `.adds` which is where Kobo stores KOReader and its plugins — this allows you to use the plugin to install or update other plugins (and itself).
 
 Downloads go to a temporary file first, so a failed download never leaves a truncated file behind.
 
