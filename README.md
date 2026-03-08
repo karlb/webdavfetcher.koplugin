@@ -2,8 +2,6 @@
 
 A KOReader plugin that fetches files from a WebDAV server. Designed for a "drop files in a folder, they appear on your reader" workflow.
 
-Works with any WebDAV server, including Hetzner Storage Boxes.
-
 Files are downloaded to the reader and optionally deleted from the server after successful download.
 
 ## Installation
@@ -57,9 +55,6 @@ Progress is shown during download and can be interrupted by tapping the screen.
 | Local download folder | Relative to device home dir (empty = home dir) | `Books` |
 | Delete files from server after download | Remove remote files after successful download (off by default) | |
 
-## Hetzner Storage Box setup
+## Compatibility
 
-1. Enable WebDAV in the Hetzner Robot panel for your Storage Box
-2. Create a subfolder for your files (e.g. `books/inbox`)
-3. Use `https://uXXXXXX.your-storagebox.de` as the WebDAV address
-4. Username and password are your Storage Box credentials
+Tested with KOReader 2025.10 on Kobo Forma. Uses only standard KOReader APIs and should work on any device KOReader supports.
