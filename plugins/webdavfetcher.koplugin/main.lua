@@ -2,6 +2,7 @@ local Dispatcher = require("dispatcher")
 local DataStorage = require("datastorage")
 local InfoMessage = require("ui/widget/infomessage")
 local LuaSettings = require("luasettings")
+local CheckButton = require("ui/widget/checkbutton")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
@@ -307,8 +308,8 @@ function WebDavFetcher:showSettings()
     local pass = self.settings:readSetting("password") or ""
     local remote_path = self.settings:readSetting("remote_path") or ""
     local local_dir = self.settings:readSetting("local_dir") or ""
-    local delete_remote = self.settings:isTrue("delete_remote") and "yes" or "no"
 
+    local delete_checkbox
     self.settings_dialog = MultiInputDialog:new{
         title = _("WebDAV fetcher settings"),
         fields = {
@@ -333,10 +334,6 @@ function WebDavFetcher:showSettings()
                 text = local_dir,
                 hint = _("Local folder, relative to home (e.g. Books)"),
             },
-            {
-                text = delete_remote,
-                hint = _("Delete from server after download (yes/no)"),
-            },
         },
         buttons = {
             {
@@ -357,7 +354,7 @@ function WebDavFetcher:showSettings()
                         self.settings:saveSetting("password", fields[3])
                         self.settings:saveSetting("remote_path", fields[4])
                         self.settings:saveSetting("local_dir", fields[5])
-                        self.settings:saveSetting("delete_remote", fields[6]:lower() == "yes")
+                        self.settings:saveSetting("delete_remote", delete_checkbox.checked)
                         self.settings:flush()
                         self.settings_dialog:onClose()
                         UIManager:close(self.settings_dialog)
@@ -370,6 +367,12 @@ function WebDavFetcher:showSettings()
             },
         },
     }
+    delete_checkbox = CheckButton:new{
+        text = _("Delete files from server after download"),
+        checked = self.settings:isTrue("delete_remote"),
+        parent = self.settings_dialog,
+    }
+    self.settings_dialog:addWidget(delete_checkbox)
     UIManager:show(self.settings_dialog)
     self.settings_dialog:onShowKeyboard()
 end
