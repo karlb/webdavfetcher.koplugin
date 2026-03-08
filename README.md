@@ -1,8 +1,10 @@
 # webdavfetcher.koplugin
 
-A KOReader plugin that fetches files from a WebDAV server and deletes them after successful download. Designed for a "drop files in a folder, they appear on your reader" workflow.
+A KOReader plugin that fetches files from a WebDAV server. Designed for a "drop files in a folder, they appear on your reader" workflow.
 
 Works with any WebDAV server, including Hetzner Storage Boxes.
+
+Files are downloaded to the reader and optionally deleted from the server after successful download.
 
 ## Installation
 
@@ -36,9 +38,11 @@ Restart KOReader.
 1. Place files in the remote WebDAV folder (e.g. `/books/inbox`)
 2. On your reader, open the KOReader menu
 3. Tap **WebDAV fetcher**
-4. The plugin connects to the server, downloads all files, and deletes the remote copies
+4. The plugin connects to the server and downloads all files
 
-Subdirectories are fetched recursively and the directory structure is replicated on the reader.
+Subdirectories are fetched recursively and the directory structure is replicated on the reader. Hidden files and directories (dotfiles) are skipped.
+
+Downloads go to a temporary file first, so a failed download never leaves a truncated file behind.
 
 Progress is shown during download and can be interrupted by tapping the screen.
 
@@ -51,6 +55,7 @@ Progress is shown during download and can be interrupted by tapping the screen.
 | Password | WebDAV password | |
 | Remote folder | Path on the server to fetch from | `/books/inbox` |
 | Local download folder | Relative to device home dir (empty = home dir) | `Books` |
+| Delete files from server after download | Remove remote files after successful download (off by default) | |
 
 ## Hetzner Storage Box setup
 
