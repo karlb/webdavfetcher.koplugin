@@ -16,8 +16,25 @@ local logger = require("logger")
 local socket = require("socket")
 local socketutil = require("socketutil")
 local util = require("util")
+local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
 local T = ffiUtil.template
+
+local HTTP_MONTH = {
+    Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6,
+    Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12,
+}
+
+-- Parse an HTTP-date (RFC 2822) into a Unix timestamp.
+local function parseHttpDate(str)
+    if not str then return nil end
+    local day, mon, year, h, m, s = str:match("(%d+) (%a+) (%d+) (%d+):(%d+):(%d+)")
+    if not day or not HTTP_MONTH[mon] then return nil end
+    return os.time({
+        year = tonumber(year), month = HTTP_MONTH[mon], day = tonumber(day),
+        hour = tonumber(h), min = tonumber(m), sec = tonumber(s),
+    })
+end
 
 local WebDavFetcher = WidgetContainer:extend{
     name = "webdavfetcher",
@@ -159,7 +176,7 @@ function WebDavFetcher:listRemoteFiles(address, user, pass, folder_path)
     return files
 end
 
--- WebDAV: Download a single file. Returns HTTP status code.
+-- WebDAV: Download a single file. Returns HTTP status code and Last-Modified timestamp (or nil).
 function WebDavFetcher:downloadFile(url, user, pass, local_path)
     socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
     local code, headers, status = socket.skip(1, http.request{
@@ -172,8 +189,10 @@ function WebDavFetcher:downloadFile(url, user, pass, local_path)
     socketutil:reset_timeout()
     if code ~= 200 then
         logger.warn("WebDavFetcher: download failed:", status or code)
+        return code
     end
-    return code
+    local mtime = headers and parseHttpDate(headers["last-modified"])
+    return code, mtime
 end
 
 -- WebDAV: Delete a remote file. Returns HTTP status code.
@@ -264,10 +283,13 @@ function WebDavFetcher:fetchFiles()
             -- Download to temp file, then rename, so a failed download
             -- never leaves a truncated file behind
             local tmp_path = local_path .. ".webdavfetcher.tmp"
-            local code = self:downloadFile(file_url, user, pass, tmp_path)
+            local code, mtime = self:downloadFile(file_url, user, pass, tmp_path)
             if code == 200 then
                 local ok, err = os.rename(tmp_path, local_path)
                 if ok then
+                    if mtime then
+                        lfs.touch(local_path, mtime, mtime)
+                    end
                     fetched = fetched + 1
                     if delete_remote then
                         local del_code = self:deleteRemoteFile(file_url, user, pass)
