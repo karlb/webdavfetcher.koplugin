@@ -87,7 +87,9 @@ function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_pref
     path = path:match("^/*(.-)/*$") or ""
     address = address:match("^(.-)/*$") or address
 
-    local webdav_url = address .. "/" .. util.urlEncode(path, "/")
+    local webdav_url = address .. "/" .. path:gsub("[^%w%-%.%_%~%!%*%'%(%)/]", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end)
     if webdav_url:sub(-1) ~= "/" then
         webdav_url = webdav_url .. "/"
     end
