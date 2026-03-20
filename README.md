@@ -37,6 +37,17 @@ Downloads go to a temporary file first, so a failed download never leaves a trun
 
 Progress is shown during download and can be interrupted by tapping the screen.
 
+## Updating plugins via WebDAV
+
+Because the `.adds` directory is not skipped, you can use the plugin to update itself (or install/update other KOReader plugins) over the air. Place the plugin files on your WebDAV server mirroring the device path:
+
+```
+<remote folder>/.adds/koreader/plugins/webdavfetcher.koplugin/main.lua
+<remote folder>/.adds/koreader/plugins/webdavfetcher.koplugin/_meta.lua
+```
+
+The next time you run the fetcher, it will download the updated files into the correct location on the device. Restart KOReader afterwards to load the new version.
+
 ## Settings
 
 | Setting | Description | Example |
