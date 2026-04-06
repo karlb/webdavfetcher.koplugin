@@ -95,7 +95,7 @@ function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_pref
     end
 
     local sink = {}
-    local data = [[<?xml version="1.0"?><a:propfind xmlns:a="DAV:"><a:prop><a:resourcetype/></a:prop></a:propfind>]]
+    local data = [[<?xml version="1.0"?><a:propfind xmlns:a="DAV:"><a:prop><a:resourcetype/><a:getlastmodified/></a:prop></a:propfind>]]
     socketutil:set_timeout()
     local code, headers, status = socket.skip(1, http.request{
         url      = webdav_url,
@@ -141,10 +141,12 @@ function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_pref
                     rel_prefix = rel_prefix .. item_name .. "/",
                 })
             elseif is_not_collection then
+                local lastmod_str = item:match("<[^:]*:getlastmodified[^>]*>(.-)</[^:]*:getlastmodified>")
                 table.insert(files, {
                     name = item_name,
                     href = item_fullpath,
                     rel_path = rel_prefix .. item_name,
+                    mtime = parseHttpDate(lastmod_str),
                 })
             end
         end
@@ -270,6 +272,7 @@ function WebDavFetcher:fetchFiles()
         local fetched = 0
         local failed = 0
         local deleted = 0
+        local failed_files = {}
 
         for i, file in ipairs(files) do
             go_on = Trapper:info(T(_("Downloading %1 of %2:\n%3"), i, #files, file.rel_path))
@@ -285,10 +288,11 @@ function WebDavFetcher:fetchFiles()
             -- Download to temp file, then rename, so a failed download
             -- never leaves a truncated file behind
             local tmp_path = local_path .. ".webdavfetcher.tmp"
-            local code, mtime = self:downloadFile(file_url, user, pass, tmp_path)
+            local code, header_mtime = self:downloadFile(file_url, user, pass, tmp_path)
             if code == 200 then
                 local ok, err = os.rename(tmp_path, local_path)
                 if ok then
+                    local mtime = file.mtime or header_mtime
                     if mtime then
                         lfs.touch(local_path, mtime, mtime)
                     end
@@ -305,9 +309,11 @@ function WebDavFetcher:fetchFiles()
                     logger.warn("WebDavFetcher: failed to rename temp file:", err)
                     os.remove(tmp_path)
                     failed = failed + 1
+                    table.insert(failed_files, file.rel_path .. ": rename failed")
                 end
             else
                 failed = failed + 1
+                table.insert(failed_files, file.rel_path .. ": HTTP " .. tostring(code))
                 os.remove(tmp_path)
             end
         end
@@ -321,6 +327,9 @@ function WebDavFetcher:fetchFiles()
         if delete_remote then
             summary = T(_("Fetch complete.\n\nDownloaded: %1\nDeleted from server: %2\nFailed: %3"),
                         fetched, deleted, failed)
+        end
+        if #failed_files > 0 then
+            summary = summary .. "\n\n" .. table.concat(failed_files, "\n")
         end
         UIManager:show(InfoMessage:new{ text = summary })
     end)
