@@ -30,10 +30,16 @@ local function parseHttpDate(str)
     if not str then return nil end
     local day, mon, year, h, m, s = str:match("(%d+) (%a+) (%d+) (%d+):(%d+):(%d+)")
     if not day or not HTTP_MONTH[mon] then return nil end
-    return os.time({
+    local ts = os.time({
         year = tonumber(year), month = HTTP_MONTH[mon], day = tonumber(day),
         hour = tonumber(h), min = tonumber(m), sec = tonumber(s),
     })
+    if not ts then return nil end
+    -- os.time() treats the fields as local time, but HTTP dates are GMT;
+    -- shift by the local UTC offset (copying isdst keeps DST periods correct)
+    local utc = os.date("!*t", ts)
+    utc.isdst = os.date("*t", ts).isdst
+    return ts + os.difftime(ts, os.time(utc))
 end
 
 local WebDavFetcher = WidgetContainer:extend{
