@@ -127,7 +127,10 @@ function WebDavFetcher:propfindFolder(address, user, pass, folder_path, rel_pref
     for item in res_data:gmatch("<[^:]*:response[^>]*>(.-)</[^:]*:response>") do
         local item_fullpath = item:match("<[^:]*:href[^>]*>(.*)</[^:]*:href>")
         if item_fullpath then
-            local item_name = ffiUtil.basename(util.htmlEntitiesToUtf8(util.urlDecode(item_fullpath)))
+            -- The href is XML-escaped on top of its percent-encoding (e.g. "&" arrives
+            -- as "&amp;"); undo the XML layer here, keep the percent-encoding for URLs
+            item_fullpath = util.htmlEntitiesToUtf8(item_fullpath)
+            local item_name = ffiUtil.basename(util.urlDecode(item_fullpath))
             local is_current_dir = item_fullpath:match("^/*(.-)/*$") == path
             local is_collection = item:find("<[^:]*:collection[^<]*/>")
             local is_not_collection = item:find("<[^:]*:resourcetype%s*/>") or
